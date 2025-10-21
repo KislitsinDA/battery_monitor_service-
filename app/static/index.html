@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Мониторинг батарей и устройств</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    :root { --bg:#fff; --fg:#111; --muted:#666; --line:#e5e5e5; }
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; max-width: 980px; margin: 24px auto; line-height: 1.45; color:var(--fg); background:var(--bg) }
+    h1 { margin: 0 0 4px }
+    small { color: var(--muted) }
+    section { border: 1px solid var(--line); padding: 16px; border-radius: 10px; margin: 16px 0; background:#fafafa }
+    label { display: block; margin: 8px 0 4px; font-size: 14px; color:#333 }
+    input { padding: 8px 10px; width: 100%; max-width: 360px; border:1px solid var(--line); border-radius: 8px }
+    button { padding: 8px 12px; cursor: pointer; margin-right: 8px; border:1px solid var(--line); border-radius: 8px; background:#fff }
+    button:active { transform: translateY(1px) }
+    table { border-collapse: collapse; width: 100%; margin-top: 12px; background:#fff }
+    th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; font-size: 14px; vertical-align: top }
+    th { background:#f6f6f6 }
+    .row { display: flex; gap: 16px; flex-wrap: wrap }
+    .w { max-width: 380px; flex: 1 1 320px }
+    .flex1 { flex: 1 1 420px }
+    .hint { color: var(--muted); font-size: 13px }
+    .ok { color: #0a7a0a }
+    .err { color: #b00020 }
+    code { background: #f6f6f6; padding: 2px 4px; border-radius: 4px }
+  </style>
+</head>
+<body>
+  <h1>Мониторинг батарей и устройств</h1>
+  <small>Мини-интерфейс для работы с API. Полная документация — <a href="/docs" target="_blank">Swagger</a> (англ.).</small>
+
+  <section>
+    <h2>Создать устройство</h2>
+    <div class="row">
+      <div class="w">
+        <label>Название</label><input id="d-name" value="dev-1" autocomplete="off">
+        <label>Версия прошивки</label><input id="d-fw" value="1.0.0" autocomplete="off">
+        <label>Активно (true/false)</label><input id="d-active" value="true" autocomplete="off">
+        <div style="margin-top:10px">
+          <button onclick="createDevice()">Создать</button>
+          <button onclick="loadDevices()">Обновить список</button>
+          <span id="d-msg" class="hint"></span>
+        </div>
+      </div>
+      <div class="flex1">
+        <table id="devices-table">
+          <thead><tr><th>ID</th><th>Название</th><th>Прошивка</th><th>Активно</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Создать батарею</h2>
+    <div class="row">
+      <div class="w">
+        <label>Название</label><input id="b-name" value="bat-A" autocomplete="off">
+        <label>Номинальное напряжение (В)</label><input id="b-volt" value="3.70" autocomplete="off">
+        <label>Оставшаяся ёмкость (%)</label><input id="b-cap" value="90" autocomplete="off">
+        <label>Срок службы (мес.)</label><input id="b-life" value="24" autocomplete="off">
+        <div style="margin-top:10px">
+          <button onclick="createBattery()">Создать</button>
+          <button onclick="loadBatteries()">Обновить список</button>
+          <span id="b-msg" class="hint"></span>
+        </div>
+      </div>
+      <div class="flex1">
+        <table id="batteries-table">
+          <thead><tr><th>ID</th><th>Название</th><th>U ном (В)</th><th>Ёмкость (%)</th><th>Срок (мес.)</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Связать устройство и батарею</h2>
+    <div class="row">
+      <div class="w">
+        <label>ID устройства (<code>device_id</code>)</label><input id="link-device" placeholder="вставьте ID из таблицы">
+        <label>ID батареи (<code>battery_id</code>)</label><input id="link-battery" placeholder="вставьте ID из таблицы">
+        <div style="margin-top:10px">
+          <button onclick="attach()">Привязать</button>
+          <button onclick="detach()">Отвязать</button>
+          <span id="l-msg" class="hint"></span>
+        </div>
+      </div>
+      <div class="flex1">
+        <div class="hint">
+          Подсказка: скопируйте <code>ID</code> из таблиц выше. Повторная привязка той же пары должна вернуть ошибку 400/409.
+        </div>
+      </div>
+    </div>
+  </section>
+
+<script>
+function setMsg(id, text, ok=false, err=false){
+  const el = document.getElementById(id);
+  el.className = 'hint' + (ok ? ' ok' : '') + (err ? ' err' : '');
+  el.textContent = text;
+  if(text){ setTimeout(()=>{ el.textContent=''; el.className='hint'; }, 4000); }
+}
+
+async function createDevice(){
+  const payload = {
+    name: document.getElementById('d-name').value.trim(),
+    firmware_version: document.getElementById('d-fw').value.trim(),
+    is_active: document.getElementById('d-active').value.trim().toLowerCase() === 'true'
+  };
+  if(!payload.name){ return setMsg('d-msg','Укажите название', false, true); }
+  await fetch('/devices', {
+    method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)
+  })
+  .then(r => r.ok ? r.json() : r.json().then(e => Promise.reject(e)))
+  .then(()=>{ setMsg('d-msg','Создано', true, false); loadDevices(); })
+  .catch(e => setMsg('d-msg', (e.detail || 'Ошибка создания'), false, true));
+}
+
+async function loadDevices(){
+  try{
+    const data = await fetch('/devices').then(r=>r.json());
+    const tb = document.querySelector('#devices-table tbody'); tb.innerHTML='';
+    data.forEach(d=>{
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${d.id}</td><td>${d.name}</td><td>${d.firmware_version}</td><td>${d.is_active}</td>`;
+      tb.appendChild(tr);
+    });
+  }catch{ /* ignore */ }
+}
+
+async function createBattery(){
+  const payload = {
+    name: document.getElementById('b-name').value.trim(),
+    nominal_voltage: parseFloat(document.getElementById('b-volt').value),
+    remaining_capacity_pct: parseInt(document.getElementById('b-cap').value),
+    service_life_months: parseInt(document.getElementById('b-life').value),
+  };
+  if(!payload.name){ return setMsg('b-msg','Укажите название', false, true); }
+  await fetch('/batteries', {
+    method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)
+  })
+  .then(r => r.ok ? r.json() : r.json().then(e => Promise.reject(e)))
+  .then(()=>{ setMsg('b-msg','Создано', true, false); loadBatteries(); })
+  .catch(e => setMsg('b-msg', (e.detail || 'Ошибка создания'), false, true));
+}
+
+async function loadBatteries(){
+  try{
+    const data = await fetch('/batteries').then(r=>r.json());
+    const tb = document.querySelector('#batteries-table tbody'); tb.innerHTML='';
+    data.forEach(b=>{
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${b.id}</td><td>${b.name}</td><td>${b.nominal_voltage}</td><td>${b.remaining_capacity_pct}</td><td>${b.service_life_months}</td>`;
+      tb.appendChild(tr);
+    });
+  }catch{ /* ignore */ }
+}
+
+async function attach(){
+  const d = document.getElementById('link-device').value.trim();
+  const b = document.getElementById('link-battery').value.trim();
+  if(!d || !b) return setMsg('l-msg','Заполните оба ID', false, true);
+  await fetch(`/links/devices/${d}/attach`, {
+    method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({battery_id:b})
+  })
+  .then(r => r.ok ? r.json() : r.json().then(e => Promise.reject(e)))
+  .then(()=> setMsg('l-msg','Привязано', true, false))
+  .catch(e => setMsg('l-msg', (e.detail || 'Ошибка привязки'), false, true));
+}
+
+async function detach(){
+  const d = document.getElementById('link-device').value.trim();
+  const b = document.getElementById('link-battery').value.trim();
+  if(!d || !b) return setMsg('l-msg','Заполните оба ID', false, true);
+  await fetch(`/links/devices/${d}/detach/${b}`, { method:'DELETE' })
+  .then(r => r.ok ? true : r.json().then(e => Promise.reject(e)))
+  .then(()=> setMsg('l-msg','Отвязано', true, false))
+  .catch(e => setMsg('l-msg', (e.detail || 'Ошибка отвязки'), false, true));
+}
+
+loadDevices();
+loadBatteries();
+</script>
+</body>
+</html>
